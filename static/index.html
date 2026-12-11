@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VN Radar Pro — Trợ lý Dòng tiền & Chart Thực chiến</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <canvas id="bg-constellation" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <!-- Left Navigation Rail -->
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M3 12h4l3-7 4 14 3-7h4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">VN Radar Pro</div>
+          <div class="brand-sub">Dòng tiền & 5 Huyền thoại</div>
+        </div>
+      </div>
+
+      <!-- Mini Market Pulse -->
+      <div class="sidebar-pulse" id="sidebar-pulse">
+        <div class="pulse-row">
+          <span class="pulse-name">VN-Index</span>
+          <span class="pulse-val mono" id="sb-vni">--</span>
+        </div>
+        <div class="pulse-row small">
+          <span class="pulse-sub" id="sb-vni-date">Đang tải...</span>
+          <span class="mono" id="sb-vni-pct">--</span>
+        </div>
+        <div class="pulse-divider"></div>
+        <div class="pulse-row">
+          <span class="pulse-name">VN30</span>
+          <span class="pulse-val mono" id="sb-vn30">--</span>
+        </div>
+        <div class="pulse-row small">
+          <span class="pulse-sub">Độ rộng quét</span>
+          <span class="mono" id="sb-breadth">--</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" role="navigation">
+        <button class="nav-item active" data-tab="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Tổng quan & Danh mục</span>
+        </button>
+        <button class="nav-item" data-tab="radar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l3-7 4 14 3-7h4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Radar lệnh lớn</span>
+        </button>
+        <button class="nav-item" data-tab="liquidity">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Đột biến thanh khoản</span>
+        </button>
+        <button class="nav-item" data-tab="investors">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Phân loại nhà đầu tư</span>
+        </button>
+        <button class="nav-item" data-tab="sectors">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="5"/><path d="M8.21 13.89L7 23l5-3 5 3-1.21-9.12"/></svg>
+          <span>Sóng, Ngành & RS</span>
+        </button>
+        <button class="nav-item" data-tab="chart">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>
+          <span>Tín hiệu & Biểu đồ</span>
+        </button>
+        <button class="nav-item" data-tab="fundamentals">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span>Cơ bản chuyên sâu</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-dot-wrap">
+          <span class="status-dot" id="live-dot"></span>
+          <span id="last-sync-text">Kết nối DNSE · Simplize · CafeF</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-menu-btn" id="mobile-menu-btn" aria-label="Mở menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="global-search" placeholder="Tra mã nhanh (HPG, DGC, PC1, FRT, FPT...) rồi Enter" autocomplete="off" />
+          </div>
+          <div class="quick-chips" id="quick-chips">
+            <button class="chip" data-sym="HPG">HPG</button>
+            <button class="chip" data-sym="DGC">DGC</button>
+            <button class="chip" data-sym="PC1">PC1</button>
+            <button class="chip" data-sym="FRT">FRT</button>
+            <button class="chip" data-sym="MWG">MWG</button>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="badge badge-muted session-pill" id="session-status-pill" title="Tự chạy mỗi 20s trong giờ giao dịch và tự ngủ ngoài giờ">Đang kiểm tra giờ GD...</span>
+          <label class="auto-toggle" title="Tự động cập nhật mỗi 20 giây trong giờ giao dịch (09:00–11:32 & 13:00–14:50), tự ngủ ngoài giờ">
+            <input type="checkbox" id="auto-refresh-toggle" checked />
+            <span>Live 20s</span>
+          </label>
+          <label class="auto-toggle" title="Phát chuông khi có lệnh Cá mập mới ≥ 1 tỷ hoặc danh mục chạm SL / TP">
+            <input type="checkbox" id="sound-alert-toggle" checked />
+            <span>Chuông</span>
+          </label>
+          <button class="btn btn-sm btn-ghost" id="btn-test-sound" title="Nghe thử âm thanh cảnh báo">Thử chuông</button>
+          <button class="btn btn-ghost" id="btn-refresh">Làm mới</button>
+          <button class="btn btn-primary" id="btn-open-holding-modal">+ Cập nhật lệnh</button>
+        </div>
+      </header>
+
+      <!-- Content Panels -->
+      <main class="content">
+        <!-- TAB 1: OVERVIEW & PORTFOLIO -->
+        <section class="tab-panel active" id="tab-overview">
+          <!-- Hero CKPro-style 6 Features Grid -->
+          <div class="hero-block">
+            <div class="hero-header">
+              <h1>Tính năng nổi bật</h1>
+              <p>Trọn bộ công cụ lọc dòng tiền cá mập, 5 Huyền thoại & quản trị danh mục thực chiến cho thị trường Việt Nam</p>
+            </div>
+            <div class="feature-grid">
+              <div class="feature-card" data-jump="radar">
+                <div class="feature-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 12h4l3-7 4 14 3-7h4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </div>
+                <h3>Radar lệnh lớn</h3>
+                <p>Theo dõi dòng tiền cá mập, phát hiện cụm lệnh mua/bán chủ động quy mô lớn theo từng phút</p>
+              </div>
+              <div class="feature-card" data-jump="liquidity">
+                <div class="feature-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </div>
+                <h3>Đột biến thanh khoản</h3>
+                <p>Phát hiện sớm cổ phiếu Midcap nhẹ mông nổ khối lượng, lọc 5 lớp chống kéo xả dụ cầu</p>
+              </div>
+              <div class="feature-card" data-jump="investors">
+                <div class="feature-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                </div>
+                <h3>Phân loại nhà đầu tư</h3>
+                <p>Bóc tách dòng tiền Cá mập nội phiên, Khối ngoại và Tự doanh theo từng phiên giao dịch</p>
+              </div>
+              <div class="feature-card" data-jump="fundamentals">
+                <div class="feature-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                </div>
+                <h3>Dữ liệu cơ bản chuyên sâu</h3>
+                <p>Đầy đủ chỉ số P/E, P/B, ROE, tăng trưởng doanh thu/lợi nhuận và điểm định giá doanh nghiệp</p>
+              </div>
+              <div class="feature-card" data-jump="sectors">
+                <div class="feature-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8" r="5"/><path d="M8.21 13.89L7 23l5-3 5 3-1.21-9.12"/></svg>
+                </div>
+                <h3>Xếp hạng Sóng, Ngành & RS</h3>
+                <p>Đo lường sức mạnh giá tương đối (RS) so với VN-Index và nhận diện nhóm ngành dẫn dắt</p>
+              </div>
+              <div class="feature-card" data-jump="chart">
+                <div class="feature-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>
+                </div>
+                <h3>Tín hiệu mua bán</h3>
+                <p>Chấm điểm 5 Huyền thoại (SEPA/VCP/Wyckoff), tự tính cắt lỗ SL, chốt lời TP và tỷ lệ R:R</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI Strip for User's Account -->
+          <div class="kpi-strip">
+            <div class="kpi-card">
+              <div class="kpi-label">Tổng tài sản ròng (NAV)</div>
+              <div class="kpi-value mono" id="kpi-nav">--</div>
+              <div class="kpi-sub" id="kpi-alloc">Cổ phiếu / Tiền mặt</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Tiền mặt sẵn sàng</div>
+              <div class="kpi-value mono text-emerald" id="kpi-cash">--</div>
+              <div class="kpi-sub">
+                <button class="inline-link" id="btn-edit-cash">Chỉnh sửa số dư tiền mặt</button>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Giá trị cổ phiếu</div>
+              <div class="kpi-value mono" id="kpi-stock-val">--</div>
+              <div class="kpi-sub" id="kpi-cost-val">Giá vốn: --</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Lãi / Lỗ tạm tính</div>
+              <div class="kpi-value mono" id="kpi-pnl">--</div>
+              <div class="kpi-sub mono" id="kpi-pnl-pct">--</div>
+            </div>
+          </div>
+
+          <!-- Portfolio Table + Top Signals Split -->
+          <div class="split-2col">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Danh mục đang nắm giữ</h2>
+                  <p class="panel-sub">Bấm vào mã để mở biểu đồ & phân tích chi tiết</p>
+                </div>
+                <button class="btn btn-sm btn-ghost" id="btn-add-holding-2">+ Thêm mã</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Mã</th>
+                      <th class="num">SL</th>
+                      <th class="num">Giá vốn</th>
+                      <th class="num">Thị giá</th>
+                      <th class="num">Lãi / Lỗ</th>
+                      <th class="num">SL / TP</th>
+                      <th>Trạng thái</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="portfolio-tbody">
+                    <tr><td colspan="8" class="empty-cell">Đang tải danh mục...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Top Midcap nhẹ mông & Tín hiệu sáng</h2>
+                  <p class="panel-sub">Lọc tự động GTGD 12–95 tỷ/phiên · Kênh khỏe</p>
+                </div>
+                <button class="btn btn-sm btn-ghost" data-jump="liquidity">Xem toàn bộ</button>
+              </div>
+              <div class="signal-list" id="overview-signals">
+                <div class="empty-cell">Đang quét thị trường...</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: SHARK ORDER RADAR -->
+        <section class="tab-panel" id="tab-radar">
+          <div class="panel-header-bar">
+            <div>
+              <h2>Radar lệnh lớn — Dòng tiền cá mập nội phiên</h2>
+              <p class="panel-sub">Phát hiện cụm khớp lệnh 1 phút có giá trị đột biến (≥ 1 tỷ VN30 / ≥ 300 triệu Midcap) kèm vị thế VWAP & tỷ lệ Mua chủ động</p>
+            </div>
+            <div class="filter-row">
+              <input type="text" id="radar-filter-ticker" class="mini-input" placeholder="Lọc mã (VD: HPG)..." />
+              <select id="radar-filter-side" class="mini-select">
+                <option value="ALL">Tất cả chiều</option>
+                <option value="BUY">Chỉ Mua chủ động</option>
+                <option value="SELL">Chỉ Bán chủ động</option>
+              </select>
+              <button class="btn btn-sm btn-primary" id="btn-reload-radar">Quét lại Radar</button>
+            </div>
+          </div>
+
+          <div class="split-radar">
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Dòng lệnh cá mập mới nhất</h3>
+                <span class="badge badge-muted mono" id="radar-updated">--</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Giờ</th>
+                      <th>Mã</th>
+                      <th>Chiều</th>
+                      <th class="num">Giá</th>
+                      <th class="num">Khối lượng</th>
+                      <th class="num">Giá trị (tỷ)</th>
+                      <th class="num">Mua CĐ phiên</th>
+                      <th>Vị thế VWAP</th>
+                    </tr>
+                  </thead>
+                  <tbody id="radar-blocks-tbody">
+                    <tr><td colspan="8" class="empty-cell">Đang quét lệnh lớn toàn danh sách...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h3>Top dòng tiền Cá mập ròng (tỷ)</h3>
+                <span class="panel-sub">Sắp xếp theo Cá mập Mua − Bán</span>
+              </div>
+              <div class="shark-summary-list" id="radar-summary-list">
+                <div class="empty-cell">Đang tổng hợp...</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: LIQUIDITY SURGE & 5-LAYER FILTER -->
+        <section class="tab-panel" id="tab-liquidity">
+          <div class="panel-header-bar">
+            <div>
+              <h2>Đột biến thanh khoản & Bộ lọc 5 lớp chống dụ cầu</h2>
+              <p class="panel-sub">Lọc tự động 80+ cổ phiếu thanh khoản HOSE/HNX theo 5 Huyền thoại (O'Neil, Minervini, Weinstein, Wyckoff, Darvas)</p>
+            </div>
+            <div class="filter-pills" id="scanner-pills">
+              <button class="pill active" data-mode="all">Toàn thị trường</button>
+              <button class="pill" data-mode="midcap">Midcap nhẹ mông (12–95 tỷ)</button>
+              <button class="pill" data-mode="breakout">Chớm nổ Vol</button>
+              <button class="pill" data-mode="vcp">VCP Siết nền / Spring</button>
+              <button class="pill" data-mode="strong">Kênh trên mạnh</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã</th>
+                    <th>Ngành</th>
+                    <th class="num">Giá</th>
+                    <th class="num">+/- %</th>
+                    <th class="num">GTGD (tỷ)</th>
+                    <th class="num">Vol vs TB10</th>
+                    <th>Kênh & GĐ</th>
+                    <th class="num">RS 20p</th>
+                    <th class="num">RSI</th>
+                    <th class="num">Điểm</th>
+                    <th>Tín hiệu & Thẻ</th>
+                  </tr>
+                </thead>
+                <tbody id="scanner-tbody">
+                  <tr><td colspan="11" class="empty-cell">Đang chạy bộ lọc...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: INVESTOR BREAKDOWN (SHARK / FOREIGN / PROPRIETARY) -->
+        <section class="tab-panel" id="tab-investors">
+          <div class="panel-header-bar">
+            <div>
+              <h2>Phân loại nhà đầu tư — Cá mập · Khối ngoại · Tự doanh</h2>
+              <p class="panel-sub">Bóc tách hành vi 3 nhóm tiền lớn cho từng cổ phiếu (Dữ liệu thực từ DNSE & CafeF)</p>
+            </div>
+            <div class="filter-row">
+              <input type="text" id="inv-ticker-input" class="mini-input" value="HPG" placeholder="Nhập mã..." />
+              <button class="btn btn-sm btn-primary" id="btn-load-inv">Phân tích</button>
+            </div>
+          </div>
+
+          <div class="inv-header-strip" id="inv-header-strip"></div>
+
+          <div class="grid-3col">
+            <div class="panel">
+              <div class="panel-head">
+                <h3>1. Cá mập vs Nhỏ lẻ (Nội phiên)</h3>
+                <span class="badge badge-emerald" id="inv-session-date">--</span>
+              </div>
+              <div id="inv-shark-box" class="flow-box">Đang tải...</div>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <h3>2. Khối ngoại (7 phiên gần nhất)</h3>
+                <span class="badge badge-muted" id="inv-nn-sum">--</span>
+              </div>
+              <div id="inv-nn-box" class="flow-box">Đang tải...</div>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <h3>3. Tự doanh CTCK (7 phiên gần nhất)</h3>
+                <span class="badge badge-muted" id="inv-td-sum">--</span>
+              </div>
+              <div id="inv-td-box" class="flow-box">Đang tải...</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: SECTOR WAVE & RS RANKING -->
+        <section class="tab-panel" id="tab-sectors">
+          <div class="panel-header-bar">
+            <div>
+              <h2>Xếp hạng Sóng, Ngành và Sức mạnh giá (RS)</h2>
+              <p class="panel-sub">Soi từ Rừng xuống Cây (William O'Neil): tìm nhóm ngành hút tiền và cổ phiếu dẫn đầu RS 20 phiên so với VN-Index</p>
+            </div>
+          </div>
+          <div class="sector-grid" id="sector-grid">
+            <div class="empty-cell">Đang tổng hợp sóng ngành...</div>
+          </div>
+        </section>
+
+        <!-- TAB 6: SIGNALS & INTERACTIVE CHART -->
+        <section class="tab-panel" id="tab-chart">
+          <div class="panel-header-bar">
+            <div class="chart-title-group">
+              <h2 id="chart-symbol-title">PC1</h2>
+              <span class="mono chart-price-big" id="chart-price-big">--</span>
+              <span class="badge" id="chart-signal-badge">--</span>
+            </div>
+            <div class="filter-row">
+              <input type="text" id="chart-ticker-input" class="mini-input" value="PC1" placeholder="Đổi mã..." />
+              <div class="tf-group" id="tf-group">
+                <button class="tf-btn active" data-tf="1D">Ngày (1D)</button>
+                <button class="tf-btn" data-tf="1H">1 Giờ (1H)</button>
+                <button class="tf-btn" data-tf="15m">15 Phút</button>
+              </div>
+              <button class="btn btn-sm btn-primary" id="btn-load-chart">Mở Chart</button>
+            </div>
+          </div>
+
+          <div class="split-chart">
+            <div class="panel chart-panel">
+              <div class="chart-legend">
+                <span><i class="dot dot-ma20"></i> MA20</span>
+                <span><i class="dot dot-ma50"></i> MA50</span>
+                <span><i class="dot dot-vwap"></i> VWAP</span>
+                <span class="legend-right mono" id="chart-vwap-info">--</span>
+              </div>
+              <div id="tv-chart-container"></div>
+            </div>
+
+            <div class="panel scorecard-panel">
+              <h3>Bảng điểm 5 Huyền thoại & Kế hoạch T+</h3>
+              <div id="scorecard-body" class="scorecard-body">Đang phân tích...</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 7: FUNDAMENTALS -->
+        <section class="tab-panel" id="tab-fundamentals">
+          <div class="panel-header-bar">
+            <div>
+              <h2>Dữ liệu cơ bản chuyên sâu</h2>
+              <p class="panel-sub">Định giá, hiệu quả sinh lời, tăng trưởng doanh thu & lợi nhuận thực từ Simplize</p>
+            </div>
+            <div class="filter-row">
+              <input type="text" id="fund-ticker-input" class="mini-input" value="DGC" placeholder="Nhập mã..." />
+              <button class="btn btn-sm btn-primary" id="btn-load-fund">Tra cứu</button>
+            </div>
+          </div>
+          <div id="fund-content" class="fund-content">
+            <div class="empty-cell">Đang tải hồ sơ doanh nghiệp...</div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal: Add / Edit Holding -->
+  <div class="modal-backdrop hidden" id="holding-modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Cập nhật lệnh danh mục</h3>
+        <button class="icon-btn" id="close-holding-modal">&times;</button>
+      </div>
+      <form id="holding-form">
+        <div class="form-grid">
+          <label>
+            <span>Mã cổ phiếu</span>
+            <input type="text" name="ticker" id="f-ticker" required placeholder="VD: PC1" />
+          </label>
+          <label>
+            <span>Khối lượng (CP)</span>
+            <input type="number" name="qty" id="f-qty" required min="100" step="100" placeholder="500" />
+          </label>
+          <label>
+            <span>Giá vốn (nghìn đồng)</span>
+            <input type="number" name="cost" id="f-cost" required step="0.01" placeholder="17.75" />
+          </label>
+          <label>
+            <span>Cắt lỗ SL (nghìn)</span>
+            <input type="number" name="sl" id="f-sl" step="0.05" placeholder="Tự động -6%" />
+          </label>
+          <label>
+            <span>Mục tiêu TP (nghìn)</span>
+            <input type="number" name="tp" id="f-tp" step="0.05" placeholder="Tự động +8%" />
+          </label>
+          <label>
+            <span>Ghi chú chiến thuật</span>
+            <input type="text" name="note" id="f-note" placeholder="Lô 1 T+2.5..." />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="cancel-holding-modal">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu vào sổ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
