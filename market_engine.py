@@ -237,59 +237,122 @@ class MarketEngine:
         except Exception:
             return []
 
-    # ---------- Live Intraday Board Snapshot (SSI iBoard — ALL HOSE & HNX in 1 call!) ----------
+    # ---------- Live Intraday Board Snapshot (Vietcap getList PRIMARY [works on Render Singapore!] + SSI Failover) ----------
     def fetch_ssi_live_board(self) -> dict[str, dict[str, Any]]:
-        cache_key = "ssi_live_board"
+        cache_key = "live_board_v2"
         cached = self.cache.get(cache_key)
         if cached is not None:
             return cached
 
-        ssi_headers = {
-            "User-Agent": HEADERS["User-Agent"],
-            "Accept": "application/json",
-            "Origin": "https://iboard.ssi.com.vn",
-            "Referer": "https://iboard.ssi.com.vn/",
-        }
         board: dict[str, dict[str, Any]] = {}
-        for exch in ("hose", "hnx"):
-            try:
-                r = self.session.get(f"https://iboard-query.ssi.com.vn/stock/exchange/{exch}", headers=ssi_headers, timeout=6)
-                if r.status_code != 200:
-                    continue
-                items = r.json().get("data") or []
-                for it in items:
-                    sym = str(it.get("stockSymbol") or "").upper().strip()
-                    if not sym:
+        # 1. Primary: Vietcap batch getList (works globally from Render Singapore & Vietnam!)
+        try:
+            port = self.load_portfolio()
+            extra = [h["ticker"].upper() for h in port.get("holdings", [])] + [w.upper() for w in port.get("watchlist", [])]
+            syms = list(dict.fromkeys(ALL_TICKERS + PRIORITY_RADAR_TICKERS + extra))
+            vci_headers = {
+                "User-Agent": HEADERS["User-Agent"],
+                "Accept": "application/json",
+                "Origin": "https://trading.vietcap.com.vn",
+                "Referer": "https://trading.vietcap.com.vn/",
+            }
+            r = self.session.post(
+                "https://trading.vietcap.com.vn/api/price/symbols/getList",
+                json={"symbols": syms},
+                headers=vci_headers,
+                timeout=7,
+            )
+            if r.status_code == 200:
+                items = r.json()
+                if isinstance(items, list):
+                    for it in items:
+                        li = it.get("listingInfo") or {}
+                        mp_obj = it.get("matchPrice") or {}
+                        sym = str(li.get("symbol") or mp_obj.get("symbol") or "").upper().strip()
+                        if not sym:
+                            continue
+                        ref = _safe_float(mp_obj.get("referencePrice") or li.get("refPrice"))
+                        mp = _safe_float(mp_obj.get("matchPrice")) or ref
+                        if mp <= 0:
+                            continue
+                        op = _safe_float(mp_obj.get("openPrice")) or mp
+                        hi = _safe_float(mp_obj.get("highest")) or mp
+                        lo = _safe_float(mp_obj.get("lowest")) or mp
+                        vol = int(_safe_float(mp_obj.get("accumulatedVolume")))
+                        val_m = _safe_float(mp_obj.get("accumulatedValue"))
+                        chg = (mp - ref) if ref > 0 else 0.0
+                        pct = (chg / ref * 100.0) if ref > 0 else 0.0
+                        fb_v = _safe_float(mp_obj.get("foreignBuyValue"))
+                        fs_v = _safe_float(mp_obj.get("foreignSellValue"))
+                        fb_q = _safe_float(mp_obj.get("foreignBuyVolume"))
+                        fs_q = _safe_float(mp_obj.get("foreignSellVolume"))
+                        exch = str(li.get("board") or "HOSE").upper()
+                        if exch == "HSX":
+                            exch = "HOSE"
+                        board[sym] = {
+                            "price": mp / 1000.0,
+                            "ref": ref / 1000.0,
+                            "open": op / 1000.0,
+                            "high": hi / 1000.0,
+                            "low": lo / 1000.0,
+                            "change": chg / 1000.0,
+                            "pct": pct,
+                            "volume": vol,
+                            "gtgd_bn": val_m / 1000.0,
+                            "nn_net_vol": int(fb_q - fs_q),
+                            "nn_net_bn": (fb_v - fs_v) / 1e9,
+                            "exchange": exch,
+                        }
+        except Exception:
+            pass
+
+        # 2. Failover: SSI iBoard (Vietnam local IP)
+        if not board:
+            ssi_headers = {
+                "User-Agent": HEADERS["User-Agent"],
+                "Accept": "application/json",
+                "Origin": "https://iboard.ssi.com.vn",
+                "Referer": "https://iboard.ssi.com.vn/",
+            }
+            for exch in ("hose", "hnx"):
+                try:
+                    r = self.session.get(f"https://iboard-query.ssi.com.vn/stock/exchange/{exch}", headers=ssi_headers, timeout=6)
+                    if r.status_code != 200:
                         continue
-                    mp = _safe_float(it.get("matchedPrice"))
-                    ref = _safe_float(it.get("refPrice"))
-                    if mp <= 0:
-                        mp = ref
-                    if mp <= 0:
-                        continue
-                    op = _safe_float(it.get("openPrice")) or mp
-                    hi = _safe_float(it.get("highest")) or mp
-                    lo = _safe_float(it.get("lowest")) or mp
-                    vol = int(_safe_float(it.get("nmTotalTradedQty")))
-                    val_vnd = _safe_float(it.get("nmTotalTradedValue"))
-                    bf = _safe_float(it.get("buyForeignQtty"))
-                    sf = _safe_float(it.get("sellForeignQtty"))
-                    board[sym] = {
-                        "price": mp / 1000.0,
-                        "ref": ref / 1000.0,
-                        "open": op / 1000.0,
-                        "high": hi / 1000.0,
-                        "low": lo / 1000.0,
-                        "change": _safe_float(it.get("priceChange")) / 1000.0,
-                        "pct": _safe_float(it.get("priceChangePercent")),
-                        "volume": vol,
-                        "gtgd_bn": val_vnd / 1e9,
-                        "nn_net_vol": int(bf - sf),
-                        "nn_net_bn": ((bf - sf) * mp) / 1e9,
-                        "exchange": exch.upper(),
-                    }
-            except Exception:
-                pass
+                    items = r.json().get("data") or []
+                    for it in items:
+                        sym = str(it.get("stockSymbol") or "").upper().strip()
+                        if not sym:
+                            continue
+                        mp = _safe_float(it.get("matchedPrice"))
+                        ref = _safe_float(it.get("refPrice"))
+                        if mp <= 0:
+                            mp = ref
+                        if mp <= 0:
+                            continue
+                        op = _safe_float(it.get("openPrice")) or mp
+                        hi = _safe_float(it.get("highest")) or mp
+                        lo = _safe_float(it.get("lowest")) or mp
+                        vol = int(_safe_float(it.get("nmTotalTradedQty")))
+                        val_vnd = _safe_float(it.get("nmTotalTradedValue"))
+                        bf = _safe_float(it.get("buyForeignQtty"))
+                        sf = _safe_float(it.get("sellForeignQtty"))
+                        board[sym] = {
+                            "price": mp / 1000.0,
+                            "ref": ref / 1000.0,
+                            "open": op / 1000.0,
+                            "high": hi / 1000.0,
+                            "low": lo / 1000.0,
+                            "change": _safe_float(it.get("priceChange")) / 1000.0,
+                            "pct": _safe_float(it.get("priceChangePercent")),
+                            "volume": vol,
+                            "gtgd_bn": val_vnd / 1e9,
+                            "nn_net_vol": int(bf - sf),
+                            "nn_net_bn": ((bf - sf) * mp) / 1e9,
+                            "exchange": exch.upper(),
+                        }
+                except Exception:
+                    pass
         is_open, _ = is_vn_market_open()
         return self.cache.set(cache_key, board, 12 if is_open else 120)
 
@@ -356,6 +419,20 @@ class MarketEngine:
                     date_str = datetime.fromtimestamp(ts_ms / 1000.0, tz=VN_TZ).strftime("%d/%m/%Y")
                 else:
                     date_str = today_str
+            else:
+                # Global cloud fallback (works on Render Singapore!): DNSE 1-minute live index
+                df1m = self.fetch_dnse_ohlc(idx, resolution="1", days=3, is_index=True)
+                if not df1m.empty:
+                    live_bar = df1m.iloc[-1]
+                    live_ymd = live_bar["dt"].strftime("%Y-%m-%d")
+                    last_ymd = last["dt"].strftime("%Y-%m-%d")
+                    if live_ymd >= last_ymd:
+                        prev_close = _safe_float(last["close"]) if live_ymd > last_ymd else p
+                        c = _safe_float(live_bar["close"])
+                        p = prev_close
+                        chg = c - p
+                        pct = (chg / p * 100) if p > 0 else 0.0
+                        date_str = live_bar["dt"].strftime("%d/%m/%Y")
 
             ret20 = ((c / _safe_float(df["close"].iloc[-21]) - 1) * 100) if len(df) > 21 else 0.0
             ret60 = ((c / _safe_float(df["close"].iloc[-61]) - 1) * 100) if len(df) > 61 else ret20

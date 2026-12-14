@@ -298,15 +298,76 @@ async function loadOverview() {
   }
 }
 
-/* ---------- 2. Shark Order Radar ---------- */
+/* ---------- 2. Shark Order Radar (Tick-by-Tick + CKPro Shark Card) ---------- */
+function openSharkCard(block) {
+  const modal = document.getElementById("shark-card-modal");
+  const card = document.getElementById("shark-card-content");
+  const isBuy = block.side === "BUY";
+  card.className = `ckpro-card ${isBuy ? "" : "sell"}`;
+  const priceVnd = block.price_vnd ? fmtInt(block.price_vnd) : fmtInt(Math.round(block.price * 1000));
+  const sweepNote = block.orders_in_sweep > 1 ? ` · Quét ${block.orders_in_sweep} lệnh cùng giây` : "";
+  card.innerHTML = `
+    <div class="ckpro-header">
+      <span class="ckpro-brand-pill">⚡ VN Radar — Lệnh Lớn</span>
+      <span class="badge ${block.source === "TICK" ? "badge-emerald" : "badge-muted"}">${block.source === "TICK" ? "LIVE TICK" : "NẾN 1P"}</span>
+    </div>
+    <div class="ckpro-side-pill">${isBuy ? "↗ LỆNH MUA CHỦ ĐỘNG" : "↘ LỆNH BÁN CHỦ ĐỘNG"}</div>
+    <div class="ckpro-symbol-row">
+      <span class="ckpro-symbol">${block.ticker}</span>
+      <span class="ckpro-exch">${block.exchange || "HOSE"}</span>
+    </div>
+    <div class="ckpro-sector">${block.sector || "Thị trường VN"}${sweepNote}</div>
+    <div class="ckpro-val-label">GIÁ TRỊ LỆNH PHÁT HIỆN</div>
+    <div class="ckpro-val-big">${fmtNum(block.value_bn, 2)} TỶ</div>
+    <div class="ckpro-stats-box">
+      <div class="ckpro-stat-cell">
+        <div class="ckpro-stat-lbl">KHỐI LƯỢNG</div>
+        <div class="ckpro-stat-val">${fmtInt(block.volume)} <small style="font-size:11px;color:var(--text-muted)">CP</small></div>
+      </div>
+      <div class="ckpro-stat-cell">
+        <div class="ckpro-stat-lbl">GIÁ KHỚP</div>
+        <div class="ckpro-stat-val">${priceVnd}</div>
+      </div>
+      <div class="ckpro-stat-cell">
+        <div class="ckpro-stat-lbl">THỜI GIAN</div>
+        <div class="ckpro-stat-val time">${block.time}</div>
+      </div>
+      <div class="ckpro-stat-cell">
+        <div class="ckpro-stat-lbl">PHIÊN GD</div>
+        <div class="ckpro-stat-val">${block.date}</div>
+      </div>
+    </div>
+    <div class="ckpro-actions">
+      <button class="btn btn-sm btn-primary" onclick="closeSharkCard(); openStock('${block.ticker}')">Mở Chart & 5HT</button>
+      <button class="btn btn-sm btn-ghost" onclick="closeSharkCard(); switchTab('investors','${block.ticker}')">Soi Ngoại/TD</button>
+      <button class="btn btn-sm btn-ghost" onclick="closeSharkCard()">Đóng</button>
+    </div>
+  `;
+  modal.classList.remove("hidden");
+}
+
+function closeSharkCard() {
+  document.getElementById("shark-card-modal").classList.add("hidden");
+}
+
 async function loadRadar(extraTicker = "") {
   try {
-    const url = extraTicker ? `/api/radar?ticker=${encodeURIComponent(extraTicker)}` : "/api/radar";
-    const data = await apiGet(url);
+    const minVal = document.getElementById("radar-filter-threshold")?.value || "0";
+    const params = new URLSearchParams();
+    if (extraTicker) params.set("ticker", extraTicker);
+    if (minVal && minVal !== "0") params.set("min_val_m", minVal);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const data = await apiGet(`/api/radar${qs}`);
     updateSessionBadge(data.market_status);
     checkNewSharkAlerts(data.blocks);
     state.radarData = data;
     document.getElementById("radar-updated").textContent = `Quét lúc ${data.updated_at}`;
+    const sub = document.getElementById("radar-mode-sub");
+    if (sub) {
+      sub.textContent = data.mode === "TICK_LIVE"
+        ? `● Đang bắt khớp lệnh từng giây (Vietcap/SSI) · Quét ${data.scanned_tickers} mã`
+        : `○ Ngoài giờ khớp lệnh — hiển thị dữ liệu phiên gần nhất (${data.scanned_tickers} mã)`;
+    }
     renderRadarTables();
   } catch (e) {
     showToast("Lỗi tải Radar lệnh lớn: " + e.message);
@@ -323,15 +384,52 @@ function renderRadarTables() {
     return true;
   });
 
+  // Render Top 3 CKPro Spotlight Cards
+  const spotGrid = document.getElementById("shark-spotlight-grid");
+  if (spotGrid) {
+    const top3 = [...blocks].sort((a, b) => b.value_bn - a.value_bn).slice(0, 3);
+    if (!top3.length) {
+      spotGrid.innerHTML = "";
+    } else {
+      spotGrid.innerHTML = top3
+        .map((b, idx) => {
+          const isBuy = b.side === "BUY";
+          const priceVnd = b.price_vnd ? fmtInt(b.price_vnd) : fmtInt(Math.round(b.price * 1000));
+          return `
+          <div class="ckpro-mini ${isBuy ? "" : "sell"}" data-spot-idx="${idx}">
+            <div class="ckpro-mini-top">
+              <span class="badge ${isBuy ? "badge-emerald" : "badge-crimson"}">${isBuy ? "↗ MUA CHỦ ĐỘNG" : "↘ BÁN CHỦ ĐỘNG"}</span>
+              <span class="mono text-amber" style="font-size:12px;font-weight:700">${b.time}</span>
+            </div>
+            <div style="display:flex;align-items:baseline;justify-content:space-between">
+              <div>
+                <span class="ticker-cell" style="font-size:22px">${b.ticker}</span>
+                <span class="text-muted" style="font-size:11.5px;margin-left:5px">${b.exchange || "HOSE"} · ${b.sector}</span>
+              </div>
+              <div class="ckpro-mini-val ${isBuy ? "text-emerald" : "text-crimson"}">${fmtNum(b.value_bn, 2)} TỶ</div>
+            </div>
+            <div class="ckpro-mini-meta mono">
+              <div><span class="text-muted">KL:</span> <strong>${fmtInt(b.volume)}</strong></div>
+              <div><span class="text-muted">Giá:</span> <strong>${priceVnd}</strong></div>
+            </div>
+          </div>`;
+        })
+        .join("");
+      spotGrid.querySelectorAll(".ckpro-mini").forEach((el) => {
+        el.addEventListener("click", () => openSharkCard(top3[Number(el.dataset.spotIdx)]));
+      });
+    }
+  }
+
   const tb = document.getElementById("radar-blocks-tbody");
   if (!blocks.length) {
-    tb.innerHTML = `<tr><td colspan="8" class="empty-cell">Không tìm thấy lệnh lớn phù hợp bộ lọc.</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="8" class="empty-cell">Chưa có lệnh lớn nào vượt ngưỡng lọc trong phiên này. Thử giảm ngưỡng lọc xuống ≥ 300 triệu.</td></tr>`;
   } else {
     tb.innerHTML = blocks
       .map(
-        (b) => `
-      <tr onclick="openStock('${b.ticker}')">
-        <td class="mono text-muted">${b.time} <small>${b.date}</small></td>
+        (b, idx) => `
+      <tr data-block-idx="${idx}">
+        <td class="mono text-amber" style="font-weight:600">${b.time}</td>
         <td class="ticker-cell">${b.ticker}</td>
         <td><span class="badge ${b.side === "BUY" ? "badge-emerald" : "badge-crimson"}">${b.side === "BUY" ? "MUA CĐ" : "BÁN CĐ"}</span></td>
         <td class="num mono">${fmtNum(b.price, 2)}</td>
@@ -342,11 +440,14 @@ function renderRadarTables() {
       </tr>`
       )
       .join("");
+    tb.querySelectorAll("tr[data-block-idx]").forEach((tr) => {
+      tr.addEventListener("click", () => openSharkCard(blocks[Number(tr.dataset.blockIdx)]));
+    });
   }
 
   const sumBox = document.getElementById("radar-summary-list");
   sumBox.innerHTML = (state.radarData.summaries || [])
-    .slice(0, 16)
+    .slice(0, 18)
     .map(
       (s) => `
     <div class="shark-card" onclick="openStock('${s.ticker}')">
@@ -778,9 +879,16 @@ document.addEventListener("DOMContentLoaded", () => {
   // Radar filters
   document.getElementById("radar-filter-ticker").addEventListener("input", renderRadarTables);
   document.getElementById("radar-filter-side").addEventListener("change", renderRadarTables);
+  document.getElementById("radar-filter-threshold").addEventListener("change", () => {
+    const sym = document.getElementById("radar-filter-ticker").value.trim();
+    loadRadar(sym);
+  });
   document.getElementById("btn-reload-radar").addEventListener("click", () => {
     const sym = document.getElementById("radar-filter-ticker").value.trim();
     loadRadar(sym);
+  });
+  document.getElementById("shark-card-modal").addEventListener("click", (e) => {
+    if (e.target.id === "shark-card-modal") closeSharkCard();
   });
 
   // Scanner pills

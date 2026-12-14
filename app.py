@@ -105,9 +105,12 @@ def api_scanner(
 
 
 @app.get("/api/radar")
-def api_radar(ticker: str = Query("", description="Optional single ticker to prioritize")):
+def api_radar(
+    ticker: str = Query("", description="Optional single ticker to prioritize"),
+    min_val_m: float = Query(0.0, description="Min shark block value in million VND (0 = auto)"),
+):
     extra = [ticker.upper().strip()] if ticker.strip() else None
-    return engine.get_shark_radar_feed(extra_tickers=extra)
+    return engine.get_shark_radar_feed(extra_tickers=extra, min_val_m=min_val_m)
 
 
 @app.get("/api/sectors")

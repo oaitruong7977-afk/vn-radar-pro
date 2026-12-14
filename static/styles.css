@@ -748,6 +748,205 @@ html, body {
 }
 .del-btn:hover { color: var(--crimson); }
 
+/* CKPro-Signature Shark Spotlight Cards & Modal */
+.shark-spotlight-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.ckpro-mini {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 16px 18px;
+  border: 1px solid rgba(34, 197, 94, 0.32);
+  background:
+    radial-gradient(circle at 50% 15%, rgba(16, 185, 129, 0.24), transparent 65%),
+    linear-gradient(180deg, #0a2018 0%, #071210 100%);
+  cursor: pointer;
+  transition: transform 0.14s, border-color 0.14s;
+}
+.ckpro-mini.sell {
+  border-color: rgba(239, 68, 68, 0.34);
+  background:
+    radial-gradient(circle at 50% 15%, rgba(239, 68, 68, 0.2), transparent 65%),
+    linear-gradient(180deg, #1f0e11 0%, #10090b 100%);
+}
+.ckpro-mini:hover { transform: translateY(-2px); border-color: var(--emerald-bright); }
+.ckpro-mini.sell:hover { border-color: var(--crimson); }
+
+.ckpro-mini-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.ckpro-mini-val {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin: 4px 0 8px;
+}
+.ckpro-mini-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: rgba(5, 10, 9, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+/* Full CKPro Modal Card */
+.ckpro-card {
+  position: relative;
+  width: 420px;
+  max-width: 94vw;
+  border-radius: 22px;
+  padding: 22px 22px 20px;
+  border: 1px solid rgba(34, 197, 94, 0.42);
+  background:
+    radial-gradient(circle at 50% 28%, rgba(16, 185, 129, 0.28), transparent 62%),
+    linear-gradient(180deg, #0b261c 0%, #071316 100%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), 0 0 36px rgba(16, 185, 129, 0.16);
+  text-align: center;
+  overflow: hidden;
+}
+.ckpro-card.sell {
+  border-color: rgba(239, 68, 68, 0.45);
+  background:
+    radial-gradient(circle at 50% 28%, rgba(239, 68, 68, 0.24), transparent 62%),
+    linear-gradient(180deg, #270e13 0%, #0f0a0c 100%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), 0 0 36px rgba(239, 68, 68, 0.18);
+}
+.ckpro-card::before {
+  content: "";
+  position: absolute;
+  width: 310px;
+  height: 310px;
+  border-radius: 50%;
+  border: 1px dashed rgba(34, 197, 94, 0.16);
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.ckpro-card.sell::before { border-color: rgba(239, 68, 68, 0.16); }
+
+.ckpro-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+.ckpro-brand-pill {
+  background: rgba(8, 17, 24, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #fbbf24;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+}
+.ckpro-side-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(34, 197, 94, 0.5);
+  color: #4ade80;
+  margin-bottom: 14px;
+}
+.ckpro-card.sell .ckpro-side-pill {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
+}
+.ckpro-symbol-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+}
+.ckpro-symbol {
+  font-size: 46px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  line-height: 1.05;
+}
+.ckpro-exch {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 8px;
+}
+.ckpro-sector {
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  margin: 6px 0 16px;
+}
+.ckpro-val-label {
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+.ckpro-val-big {
+  font-family: var(--font-mono);
+  font-size: 46px;
+  font-weight: 800;
+  color: #22c55e;
+  line-height: 1.15;
+  margin: 4px 0 18px;
+  text-shadow: 0 0 26px rgba(34, 197, 94, 0.45);
+}
+.ckpro-card.sell .ckpro-val-big {
+  color: #ef4444;
+  text-shadow: 0 0 26px rgba(239, 68, 68, 0.45);
+}
+.ckpro-stats-box {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  background: rgba(6, 12, 16, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 12px;
+  text-align: left;
+  margin-bottom: 16px;
+}
+.ckpro-stat-cell {
+  background: rgba(15, 25, 28, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 11px;
+  padding: 10px 12px;
+}
+.ckpro-stat-lbl { font-size: 10.5px; letter-spacing: 0.08em; color: var(--text-muted); margin-bottom: 3px; }
+.ckpro-stat-val { font-family: var(--font-mono); font-size: 16px; font-weight: 700; color: #f8fafc; }
+.ckpro-stat-val.time { color: #fbbf24; }
+
+.ckpro-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+@media (max-width: 1120px) {
+  .shark-spotlight-grid { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 1420px) {
   .quick-chips { display: none; }
 }

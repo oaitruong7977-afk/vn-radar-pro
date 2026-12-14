@@ -256,34 +256,48 @@
         <section class="tab-panel" id="tab-radar">
           <div class="panel-header-bar">
             <div>
-              <h2>Radar lệnh lớn — Dòng tiền cá mập nội phiên</h2>
-              <p class="panel-sub">Phát hiện cụm khớp lệnh 1 phút có giá trị đột biến (≥ 1 tỷ VN30 / ≥ 300 triệu Midcap) kèm vị thế VWAP & tỷ lệ Mua chủ động</p>
+              <h2>Radar lệnh lớn — Khớp lệnh từng giây (Tick-by-Tick)</h2>
+              <p class="panel-sub">Bắt trực tiếp lệnh Mua/Bán chủ động từng giây (HH:MM:SS) từ Vietcap & SSI iBoard — bấm vào bất kỳ lệnh nào để xem Thẻ Cá Mập</p>
             </div>
             <div class="filter-row">
-              <input type="text" id="radar-filter-ticker" class="mini-input" placeholder="Lọc mã (VD: HPG)..." />
+              <input type="text" id="radar-filter-ticker" class="mini-input" placeholder="Lọc mã (VD: VHM)..." />
               <select id="radar-filter-side" class="mini-select">
                 <option value="ALL">Tất cả chiều</option>
                 <option value="BUY">Chỉ Mua chủ động</option>
                 <option value="SELL">Chỉ Bán chủ động</option>
               </select>
+              <select id="radar-filter-threshold" class="mini-select" title="Ngưỡng giá trị tối thiểu 1 lệnh lớn">
+                <option value="0">Ngưỡng: Tự động (300tr / 1 tỷ)</option>
+                <option value="300">≥ 300 triệu</option>
+                <option value="500">≥ 500 triệu</option>
+                <option value="1000">≥ 1 tỷ</option>
+                <option value="3000">≥ 3 tỷ</option>
+                <option value="5000">≥ 5 tỷ</option>
+              </select>
               <button class="btn btn-sm btn-primary" id="btn-reload-radar">Quét lại Radar</button>
             </div>
           </div>
 
+          <!-- CKPro-Style Top Shark Cards Strip -->
+          <div class="shark-spotlight-grid" id="shark-spotlight-grid"></div>
+
           <div class="split-radar">
             <div class="panel">
               <div class="panel-head">
-                <h3>Dòng lệnh cá mập mới nhất</h3>
+                <div>
+                  <h3>Dòng lệnh cá mập mới nhất</h3>
+                  <span class="panel-sub" id="radar-mode-sub">Nguồn dữ liệu khớp lệnh từng giây</span>
+                </div>
                 <span class="badge badge-muted mono" id="radar-updated">--</span>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Giờ</th>
+                      <th>Thời gian</th>
                       <th>Mã</th>
                       <th>Chiều</th>
-                      <th class="num">Giá</th>
+                      <th class="num">Giá khớp</th>
                       <th class="num">Khối lượng</th>
                       <th class="num">Giá trị (tỷ)</th>
                       <th class="num">Mua CĐ phiên</th>
@@ -501,6 +515,11 @@
         </div>
       </form>
     </div>
+  </div>
+
+  <!-- Modal: CKPro-Style Shark Order Card -->
+  <div class="modal-backdrop hidden" id="shark-card-modal">
+    <div class="ckpro-card" id="shark-card-content"></div>
   </div>
 
   <!-- Toast Notification -->
