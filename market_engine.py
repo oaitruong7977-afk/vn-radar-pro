@@ -44,8 +44,12 @@ for _sec, _syms in SECTOR_MAP.items():
 PRIORITY_RADAR_TICKERS = [
     "HPG", "VPB", "TCX", "DGC",
     "PC1", "FRT", "MWG", "FPT", "CTR", "PHR", "VCG", "CII", "KBC",
-    "HSG", "BSR", "VIC", "VHM", "SSI", "MBB", "STB", "GMD", "HAH", "PET", "VPI", "CMG"
+    "HSG", "NKG", "BSR", "PVD", "VIC", "VHM", "VRE",
+    "SSI", "VCI", "MBB", "STB", "TCB", "VCB", "CTG",
+    "GMD", "HAH", "PET", "VPI", "CMG", "HHV", "DXG", "DIG", "PDR"
 ]
+
+HNX_TICKERS = {"PVS", "IDC", "CEO", "SHS", "MBS", "TNG", "VCS", "NTP", "LAS", "PVC", "HUT", "DTD"}
 
 LARGE_CAP_SET = {
     "VCB", "BID", "CTG", "MBB", "TCB", "VPB", "ACB", "STB", "HDB",
@@ -233,15 +237,96 @@ class MarketEngine:
         except Exception:
             return []
 
-    # ---------- Market Overview (VNINDEX & VN30) ----------
+    # ---------- Live Intraday Board Snapshot (SSI iBoard — ALL HOSE & HNX in 1 call!) ----------
+    def fetch_ssi_live_board(self) -> dict[str, dict[str, Any]]:
+        cache_key = "ssi_live_board"
+        cached = self.cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        ssi_headers = {
+            "User-Agent": HEADERS["User-Agent"],
+            "Accept": "application/json",
+            "Origin": "https://iboard.ssi.com.vn",
+            "Referer": "https://iboard.ssi.com.vn/",
+        }
+        board: dict[str, dict[str, Any]] = {}
+        for exch in ("hose", "hnx"):
+            try:
+                r = self.session.get(f"https://iboard-query.ssi.com.vn/stock/exchange/{exch}", headers=ssi_headers, timeout=6)
+                if r.status_code != 200:
+                    continue
+                items = r.json().get("data") or []
+                for it in items:
+                    sym = str(it.get("stockSymbol") or "").upper().strip()
+                    if not sym:
+                        continue
+                    mp = _safe_float(it.get("matchedPrice"))
+                    ref = _safe_float(it.get("refPrice"))
+                    if mp <= 0:
+                        mp = ref
+                    if mp <= 0:
+                        continue
+                    op = _safe_float(it.get("openPrice")) or mp
+                    hi = _safe_float(it.get("highest")) or mp
+                    lo = _safe_float(it.get("lowest")) or mp
+                    vol = int(_safe_float(it.get("nmTotalTradedQty")))
+                    val_vnd = _safe_float(it.get("nmTotalTradedValue"))
+                    bf = _safe_float(it.get("buyForeignQtty"))
+                    sf = _safe_float(it.get("sellForeignQtty"))
+                    board[sym] = {
+                        "price": mp / 1000.0,
+                        "ref": ref / 1000.0,
+                        "open": op / 1000.0,
+                        "high": hi / 1000.0,
+                        "low": lo / 1000.0,
+                        "change": _safe_float(it.get("priceChange")) / 1000.0,
+                        "pct": _safe_float(it.get("priceChangePercent")),
+                        "volume": vol,
+                        "gtgd_bn": val_vnd / 1e9,
+                        "nn_net_vol": int(bf - sf),
+                        "nn_net_bn": ((bf - sf) * mp) / 1e9,
+                        "exchange": exch.upper(),
+                    }
+            except Exception:
+                pass
+        is_open, _ = is_vn_market_open()
+        return self.cache.set(cache_key, board, 12 if is_open else 120)
+
+    def fetch_ssi_index(self, idx: str) -> dict[str, Any] | None:
+        cache_key = f"ssi_idx:{idx}"
+        cached = self.cache.get(cache_key)
+        if cached is not None:
+            return cached
+        ssi_headers = {
+            "User-Agent": HEADERS["User-Agent"],
+            "Accept": "application/json",
+            "Origin": "https://iboard.ssi.com.vn",
+            "Referer": "https://iboard.ssi.com.vn/",
+        }
+        try:
+            r = self.session.get(f"https://iboard-query.ssi.com.vn/exchange-index/{idx}", headers=ssi_headers, timeout=6)
+            if r.status_code != 200:
+                return None
+            d = r.json().get("data") or {}
+            if not d.get("indexValue"):
+                return None
+            is_open, _ = is_vn_market_open()
+            return self.cache.set(cache_key, d, 12 if is_open else 120)
+        except Exception:
+            return None
+
+    # ---------- Market Overview (VNINDEX & VN30 — Live SSI Overlay!) ----------
     def get_market_indices(self) -> dict[str, Any]:
         cached = self.cache.get("market_indices")
         if cached is not None:
             return cached
 
         out: dict[str, Any] = {}
+        today_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
         for idx in ("VNINDEX", "VN30", "HNX"):
             df = self.fetch_dnse_ohlc(idx, resolution="1D", days=140, is_index=True)
+            live = self.fetch_ssi_index(idx)
             if df.empty or len(df) < 2:
                 continue
             last = df.iloc[-1]
@@ -250,11 +335,32 @@ class MarketEngine:
             p = _safe_float(prev["close"])
             chg = c - p
             pct = (chg / p * 100) if p > 0 else 0.0
+            vol_last = _safe_float(last["volume"])
+            date_str = last["dt"].strftime("%d/%m/%Y")
+            adv = dec = nochg = 0
+            all_val_bn = 0.0
+
+            if live and _safe_float(live.get("indexValue")) > 0:
+                c = _safe_float(live.get("indexValue"))
+                p = _safe_float(live.get("prevIndexValue")) or p
+                chg = _safe_float(live.get("change")) if live.get("change") is not None else (c - p)
+                pct = _safe_float(live.get("changePercent")) if live.get("changePercent") is not None else ((chg / p * 100) if p > 0 else 0.0)
+                if _safe_float(live.get("allQty")) > 0:
+                    vol_last = _safe_float(live.get("allQty"))
+                all_val_bn = _safe_float(live.get("allValue")) / 1e9
+                adv = int(_safe_float(live.get("advances")))
+                dec = int(_safe_float(live.get("declines")))
+                nochg = int(_safe_float(live.get("nochanges")))
+                ts_ms = _safe_float(live.get("time"))
+                if ts_ms > 1e11:
+                    date_str = datetime.fromtimestamp(ts_ms / 1000.0, tz=VN_TZ).strftime("%d/%m/%Y")
+                else:
+                    date_str = today_str
+
             ret20 = ((c / _safe_float(df["close"].iloc[-21]) - 1) * 100) if len(df) > 21 else 0.0
             ret60 = ((c / _safe_float(df["close"].iloc[-61]) - 1) * 100) if len(df) > 61 else ret20
             ma20 = _safe_float(df["close"].rolling(20).mean().iloc[-1])
             ma50 = _safe_float(df["close"].rolling(50).mean().iloc[-1])
-            vol_last = _safe_float(last["volume"])
             vol_tb20 = _safe_float(df["volume"].iloc[-21:-1].mean()) if len(df) > 21 else vol_last
             out[idx] = {
                 "symbol": idx,
@@ -265,23 +371,52 @@ class MarketEngine:
                 "high": _round(last["high"], 2),
                 "low": _round(last["low"], 2),
                 "volume": int(vol_last),
+                "gtgd_bn": _round(all_val_bn, 1),
+                "advances": adv,
+                "declines": dec,
+                "nochanges": nochg,
                 "vol_vs_tb20_pct": _round(((vol_last / vol_tb20) - 1) * 100, 1) if vol_tb20 > 0 else 0.0,
                 "ma20": _round(ma20, 2),
                 "ma50": _round(ma50, 2),
                 "ret20": _round(ret20, 2),
                 "ret60": _round(ret60, 2),
-                "date": last["dt"].strftime("%d/%m/%Y"),
+                "date": date_str,
                 "sparkline": [_round(x, 2) for x in df["close"].tail(30).tolist()],
             }
         is_open, _ = is_vn_market_open()
-        return self.cache.set("market_indices", out, 20 if is_open else 180)
+        return self.cache.set("market_indices", out, 15 if is_open else 180)
 
-    # ---------- Single Ticker Quantitative 5-Legends + 1H Analysis ----------
+    # ---------- Single Ticker Quantitative 5-Legends + Live SSI Overlay ----------
     def analyze_ticker(self, symbol: str, vni_ret20: float = 0.0, vni_ret60: float = 0.0) -> dict[str, Any] | None:
         sym = symbol.upper().strip()
         df = self.fetch_dnse_ohlc(sym, resolution="1D", days=260, is_index=False)
         if df.empty or len(df) < 35:
             return None
+
+        # Overlay real-time intraday quote from SSI iBoard so prices/vol are 100% LIVE during session!
+        live_q = self.fetch_ssi_live_board().get(sym)
+        if live_q and live_q.get("price", 0) > 0 and live_q.get("volume", 0) > 0:
+            now_vn = datetime.now(VN_TZ)
+            today_ymd = now_vn.strftime("%Y-%m-%d")
+            last_ymd = df["dt"].iloc[-1].strftime("%Y-%m-%d")
+            if today_ymd > last_ymd:
+                new_row = pd.DataFrame([{
+                    "t": int(now_vn.timestamp()),
+                    "open": live_q["open"],
+                    "high": live_q["high"],
+                    "low": live_q["low"],
+                    "close": live_q["price"],
+                    "volume": live_q["volume"],
+                    "dt": pd.Timestamp(now_vn),
+                }])
+                df = pd.concat([df, new_row], ignore_index=True)
+            elif today_ymd == last_ymd:
+                df = df.copy()
+                df.at[df.index[-1], "open"] = live_q["open"]
+                df.at[df.index[-1], "high"] = max(float(df["high"].iloc[-1]), live_q["high"])
+                df.at[df.index[-1], "low"] = min(float(df["low"].iloc[-1]), live_q["low"])
+                df.at[df.index[-1], "close"] = live_q["price"]
+                df.at[df.index[-1], "volume"] = max(float(df["volume"].iloc[-1]), float(live_q["volume"]))
 
         close = df["close"].astype(float)
         high = df["high"].astype(float)
@@ -586,45 +721,232 @@ class MarketEngine:
         sectors.sort(key=lambda x: (x["avg_rs20"], x["avg_pct"]), reverse=True)
         return sectors
 
-    # ---------- Intraday 1m Shark Radar & Active Flow ----------
-    def analyze_intraday_1m(self, symbol: str) -> dict[str, Any]:
+    # ---------- Real Exchange Tick-by-Tick Fetcher (Vietcap LEData + SSI iBoard failover) ----------
+    def fetch_live_ticks(self, symbol: str, limit: int = 400) -> list[dict[str, Any]]:
         sym = symbol.upper().strip()
-        cache_key = f"intraday_1m_summary:{sym}"
+        cache_key = f"ticks_v2:{sym}:{limit}"
         cached = self.cache.get(cache_key)
         if cached is not None:
             return cached
 
+        ticks: list[dict[str, Any]] = []
+        # 1. Primary: Vietcap LEData (ultra-fast, exact second + b/s active side)
+        try:
+            r = self.session.post(
+                "https://trading.vietcap.com.vn/api/market-watch/LEData/getAll",
+                json={"symbol": sym, "limit": limit, "truncTime": None},
+                headers={
+                    "User-Agent": HEADERS["User-Agent"],
+                    "Accept": "application/json",
+                    "Origin": "https://trading.vietcap.com.vn",
+                    "Referer": "https://trading.vietcap.com.vn/",
+                },
+                timeout=6,
+            )
+            if r.status_code == 200:
+                arr = r.json()
+                if isinstance(arr, list) and arr:
+                    for item in arr:
+                        vol = int(_safe_float(item.get("matchVol")))
+                        price_raw = _safe_float(item.get("matchPrice"))
+                        if vol <= 0 or price_raw <= 0:
+                            continue
+                        price_k = price_raw / 1000.0 if price_raw > 500 else price_raw
+                        ts = int(_safe_float(item.get("truncTime")))
+                        dt = datetime.fromtimestamp(ts, tz=VN_TZ) if ts > 0 else datetime.now(VN_TZ)
+                        mt = str(item.get("matchType") or "").lower()
+                        if mt in ("b", "bu", "buy"):
+                            side = "BUY"
+                        elif mt in ("s", "sd", "sell"):
+                            side = "SELL"
+                        else:
+                            side = "NEUTRAL"
+                        ticks.append({
+                            "ts": ts,
+                            "time": dt.strftime("%H:%M:%S"),
+                            "date": dt.strftime("%d/%m/%Y"),
+                            "price": _round(price_k, 2),
+                            "price_vnd": int(round(price_k * 1000)),
+                            "volume": vol,
+                            "val_m": (price_k * vol) / 1000.0,
+                            "side": side,
+                            "exchange": "HNX" if sym in HNX_TICKERS else "HOSE",
+                            "vci_type": str(item.get("type") or ""),
+                        })
+        except Exception:
+            pass
+
+        # 2. Failover: SSI iBoard le-table
+        if not ticks:
+            try:
+                r2 = self.session.get(
+                    f"https://iboard-query.ssi.com.vn/le-table/stock/{sym}?pageSize={min(limit, 300)}&page=1",
+                    headers={
+                        "User-Agent": HEADERS["User-Agent"],
+                        "Accept": "application/json",
+                        "Origin": "https://iboard.ssi.com.vn",
+                        "Referer": "https://iboard.ssi.com.vn/",
+                    },
+                    timeout=6,
+                )
+                if r2.status_code == 200:
+                    items = ((r2.json().get("data") or {}).get("items")) or []
+                    today_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
+                    now_vn = datetime.now(VN_TZ)
+                    for item in items:
+                        vol = int(_safe_float(item.get("vol")))
+                        price_raw = _safe_float(item.get("price"))
+                        if vol <= 0 or price_raw <= 0:
+                            continue
+                        price_k = price_raw / 1000.0 if price_raw > 500 else price_raw
+                        t_str = str(item.get("time") or now_vn.strftime("%H:%M:%S"))
+                        try:
+                            hh, mm, ss = [int(x) for x in t_str.split(":")[:3]]
+                            dt = now_vn.replace(hour=hh, minute=mm, second=ss, microsecond=0)
+                            ts = int(dt.timestamp())
+                        except Exception:
+                            ts = int(now_vn.timestamp())
+                        sd = str(item.get("side") or "").lower()
+                        side = "BUY" if sd in ("bu", "b", "buy") else ("SELL" if sd in ("sd", "s", "sell") else "NEUTRAL")
+                        ticks.append({
+                            "ts": ts,
+                            "time": t_str,
+                            "date": today_str,
+                            "price": _round(price_k, 2),
+                            "price_vnd": int(round(price_k * 1000)),
+                            "volume": vol,
+                            "val_m": (price_k * vol) / 1000.0,
+                            "side": side,
+                            "exchange": str(item.get("exchange") or "HOSE").upper(),
+                            "vci_type": "",
+                        })
+            except Exception:
+                pass
+
+        is_open, _ = is_vn_market_open()
+        return self.cache.set(cache_key, ticks, 15 if is_open else 120)
+
+    # ---------- Intraday Shark Radar (Exact Tick-by-Tick Primary + DNSE 1m Fallback) ----------
+    def analyze_intraday_1m(self, symbol: str, min_val_m: float = 0.0) -> dict[str, Any]:
+        sym = symbol.upper().strip()
+        threshold_m = float(min_val_m) if min_val_m > 0 else (1000.0 if sym in LARGE_CAP_SET else 300.0)
+        cache_key = f"intraday_v2:{sym}:{int(threshold_m)}"
+        cached = self.cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        ticks = self.fetch_live_ticks(sym, limit=400)
+        if ticks:
+            df = pd.DataFrame(ticks)
+            # Group same-second sweeps (same ts + side) just like institutional tape/CKPro
+            tot_vol = float(df["volume"].sum())
+            buy_df = df[df["side"] == "BUY"]
+            sell_df = df[df["side"] == "SELL"]
+            buy_vol = float(buy_df["volume"].sum())
+            sell_vol = float(sell_df["volume"].sum())
+            active_tot = buy_vol + sell_vol
+            active_buy_pct = (buy_vol / active_tot * 100.0) if active_tot > 0 else 50.0
+            delta_vol = int(buy_vol - sell_vol)
+
+            vwap = float((df["price"] * df["volume"]).sum() / tot_vol) if tot_vol > 0 else float(df["price"].iloc[0])
+            poc_s = df.groupby(df["price"].round(2))["volume"].sum()
+            poc = float(poc_s.idxmax()) if not poc_s.empty else float(df["price"].iloc[0])
+            last_price = float(df["price"].iloc[0])
+            exch = str(df["exchange"].iloc[0])
+            sess_date = str(df["date"].iloc[0])
+
+            # Group sweeps within the exact same second & side (BUY/SELL) to catch split shark sweeps
+            active_df = df[df["side"].isin(["BUY", "SELL"])].copy()
+            if not active_df.empty:
+                sweeps = (
+                    active_df.groupby(["ts", "time", "date", "side"], as_index=False)
+                    .agg(
+                        volume=("volume", "sum"),
+                        val_m=("val_m", "sum"),
+                        price=("price", "first"),
+                        orders=("volume", "count"),
+                    )
+                    .sort_values(["ts", "val_m"], ascending=[False, False])
+                )
+            else:
+                sweeps = pd.DataFrame(columns=["ts", "time", "date", "side", "volume", "val_m", "price", "orders"])
+
+            shark_sw = sweeps[sweeps["val_m"] >= threshold_m]
+            retail_sw = sweeps[sweeps["val_m"] < threshold_m]
+
+            shark_buy_bn = float(shark_sw[shark_sw["side"] == "BUY"]["val_m"].sum()) / 1000.0
+            shark_sell_bn = float(shark_sw[shark_sw["side"] == "SELL"]["val_m"].sum()) / 1000.0
+            retail_buy_bn = float(retail_sw[retail_sw["side"] == "BUY"]["val_m"].sum()) / 1000.0
+            retail_sell_bn = float(retail_sw[retail_sw["side"] == "SELL"]["val_m"].sum()) / 1000.0
+
+            blocks = []
+            for _, row in shark_sw.head(15).iterrows():
+                blocks.append({
+                    "ticker": sym,
+                    "exchange": exch,
+                    "sector": TICKER_TO_SECTOR.get(sym, "Khác"),
+                    "time": str(row["time"]),
+                    "date": str(row["date"]),
+                    "ts": int(row["ts"]),
+                    "price": _round(row["price"], 2),
+                    "price_vnd": int(round(float(row["price"]) * 1000)),
+                    "volume": int(row["volume"]),
+                    "value_bn": _round(float(row["val_m"]) / 1000.0, 2),
+                    "side": str(row["side"]),
+                    "orders_in_sweep": int(row["orders"]),
+                    "source": "TICK",
+                    "above_vwap": bool(float(row["price"]) >= vwap),
+                    "active_buy_pct": _round(active_buy_pct, 1),
+                })
+
+            res = {
+                "ticker": sym,
+                "exchange": exch,
+                "source": "TICK",
+                "session_date": sess_date,
+                "last_price": _round(last_price, 2),
+                "vwap": _round(vwap, 2),
+                "poc": _round(poc, 2),
+                "above_vwap": bool(last_price >= vwap),
+                "above_poc": bool(last_price >= poc),
+                "active_buy_pct": _round(active_buy_pct, 1),
+                "active_sell_pct": _round(100.0 - active_buy_pct, 1),
+                "delta_vol": delta_vol,
+                "threshold_m": int(threshold_m),
+                "shark_buy_bn": _round(shark_buy_bn, 2),
+                "shark_sell_bn": _round(shark_sell_bn, 2),
+                "shark_net_bn": _round(shark_buy_bn - shark_sell_bn, 2),
+                "retail_buy_bn": _round(retail_buy_bn, 2),
+                "retail_sell_bn": _round(retail_sell_bn, 2),
+                "retail_net_bn": _round(retail_buy_bn - retail_sell_bn, 2),
+                "blocks": blocks,
+            }
+            is_open, _ = is_vn_market_open()
+            return self.cache.set(cache_key, res, 15 if is_open else 120)
+
+        # Fallback: DNSE 1m bars (for weekends / pre-09:15 when today's tick tape is empty)
         df = self.fetch_dnse_ohlc(sym, resolution="1", days=5, is_index=False)
         if df.empty:
-            return {"ticker": sym, "blocks": [], "active_buy_pct": 50.0, "vwap": 0.0, "poc": 0.0, "shark_net_bn": 0.0, "retail_net_bn": 0.0}
+            return {"ticker": sym, "source": "NONE", "blocks": [], "active_buy_pct": 50.0, "vwap": 0.0, "poc": 0.0, "shark_net_bn": 0.0, "retail_net_bn": 0.0}
 
-        # Filter strictly to the most recent trading session
         df["day"] = df["dt"].dt.strftime("%Y-%m-%d")
         last_day = df["day"].iloc[-1]
         day_df = df[df["day"] == last_day].copy().reset_index(drop=True)
         if day_df.empty:
-            return {"ticker": sym, "blocks": [], "active_buy_pct": 50.0, "vwap": 0.0, "poc": 0.0, "shark_net_bn": 0.0, "retail_net_bn": 0.0}
+            return {"ticker": sym, "source": "NONE", "blocks": [], "active_buy_pct": 50.0, "vwap": 0.0, "poc": 0.0, "shark_net_bn": 0.0, "retail_net_bn": 0.0}
 
-        # Value in million VND (price in k VND * vol / 1e3)
         day_df["val_m"] = day_df["close"] * day_df["volume"] / 1000.0
         day_df["prev_c"] = day_df["close"].shift(1).fillna(day_df["open"])
 
-        # Infer Active Buy vs Active Sell ratio per 1m bar
-        buy_vols = []
-        sell_vols = []
-        sides = []
+        buy_vols, sell_vols, sides = [], [], []
         for _, row in day_df.iterrows():
             c, o, h, l, pc, v = row["close"], row["open"], row["high"], row["low"], row["prev_c"], row["volume"]
             if c > o or (c == o and c > pc):
                 side = "BUY"
-                ratio = 0.72 if h > l else 0.80
-                if h > l:
-                    ratio = max(0.55, min(0.92, (c - l) / (h - l)))
+                ratio = max(0.55, min(0.92, (c - l) / (h - l))) if h > l else 0.80
             elif c < o or (c == o and c < pc):
                 side = "SELL"
-                ratio = 0.28 if h > l else 0.20
-                if h > l:
-                    ratio = max(0.08, min(0.45, (c - l) / (h - l)))
+                ratio = max(0.08, min(0.45, (c - l) / (h - l))) if h > l else 0.20
             else:
                 side = "BUY" if c >= pc else "SELL"
                 ratio = 0.55 if side == "BUY" else 0.45
@@ -641,14 +963,11 @@ class MarketEngine:
         active_buy_pct = (tot_buy / tot_vol * 100.0) if tot_vol > 0 else 50.0
         delta_vol = int(tot_buy - (tot_vol - tot_buy))
 
-        # VWAP & POC
         typical = (day_df["high"] + day_df["low"] + day_df["close"]) / 3.0
         vwap = float((typical * day_df["volume"]).sum() / tot_vol) if tot_vol > 0 else float(day_df["close"].iloc[-1])
         poc_series = day_df.groupby(day_df["close"].round(2))["volume"].sum()
         poc = float(poc_series.idxmax()) if not poc_series.empty else float(day_df["close"].iloc[-1])
 
-        # Shark threshold: 1,000 triệu (1 tỷ) for large cap, 300 triệu for midcap
-        threshold_m = 1000.0 if sym in LARGE_CAP_SET else 300.0
         shark_df = day_df[day_df["val_m"] >= threshold_m]
         retail_df = day_df[day_df["val_m"] < threshold_m]
 
@@ -657,24 +976,31 @@ class MarketEngine:
         retail_buy_bn = float((retail_df["buy_vol"] * retail_df["close"]).sum()) / 1e6
         retail_sell_bn = float((retail_df["sell_vol"] * retail_df["close"]).sum()) / 1e6
 
+        exch = "HNX" if sym in HNX_TICKERS else "HOSE"
         blocks = []
         for _, row in shark_df.tail(12).iloc[::-1].iterrows():
             blocks.append({
                 "ticker": sym,
+                "exchange": exch,
                 "sector": TICKER_TO_SECTOR.get(sym, "Khác"),
-                "time": row["dt"].strftime("%H:%M"),
-                "date": row["dt"].strftime("%d/%m"),
+                "time": row["dt"].strftime("%H:%M:00"),
+                "date": row["dt"].strftime("%d/%m/%Y"),
                 "ts": int(row["t"]),
                 "price": _round(row["close"], 2),
+                "price_vnd": int(round(float(row["close"]) * 1000)),
                 "volume": int(row["volume"]),
                 "value_bn": _round(row["val_m"] / 1000.0, 2),
                 "side": row["side"],
+                "orders_in_sweep": 1,
+                "source": "1M",
                 "above_vwap": bool(row["close"] >= vwap),
                 "active_buy_pct": _round(active_buy_pct, 1),
             })
 
         res = {
             "ticker": sym,
+            "exchange": exch,
+            "source": "1M",
             "session_date": day_df["dt"].iloc[-1].strftime("%d/%m/%Y"),
             "last_price": _round(day_df["close"].iloc[-1], 2),
             "vwap": _round(vwap, 2),
@@ -696,8 +1022,9 @@ class MarketEngine:
         is_open, _ = is_vn_market_open()
         return self.cache.set(cache_key, res, 15 if is_open else 120)
 
-    def get_shark_radar_feed(self, extra_tickers: list[str] | None = None) -> dict[str, Any]:
-        cached = self.cache.get("shark_radar_feed")
+    def get_shark_radar_feed(self, extra_tickers: list[str] | None = None, min_val_m: float = 0.0) -> dict[str, Any]:
+        cache_key = f"shark_radar_feed_v2:{int(min_val_m)}"
+        cached = self.cache.get(cache_key)
         if cached is not None and not extra_tickers:
             return cached
 
@@ -707,16 +1034,19 @@ class MarketEngine:
             + [w.upper() for w in port.get("watchlist", [])]
             + PRIORITY_RADAR_TICKERS
             + (extra_tickers or [])
-        ))[:28]
+        ))[:36]
 
         all_blocks: list[dict[str, Any]] = []
         summaries: list[dict[str, Any]] = []
-        with ThreadPoolExecutor(max_workers=10) as ex:
-            futs = {ex.submit(self.analyze_intraday_1m, t): t for t in targets}
+        tick_count = 0
+        with ThreadPoolExecutor(max_workers=12) as ex:
+            futs = {ex.submit(self.analyze_intraday_1m, t, min_val_m): t for t in targets}
             for fut in as_completed(futs):
                 try:
                     item = fut.result()
                     if item and item.get("vwap", 0) > 0:
+                        if item.get("source") == "TICK":
+                            tick_count += 1
                         summaries.append({k: v for k, v in item.items() if k != "blocks"})
                         all_blocks.extend(item.get("blocks", []))
                 except Exception:
@@ -727,12 +1057,15 @@ class MarketEngine:
         result = {
             "updated_at": datetime.now(VN_TZ).strftime("%H:%M:%S %d/%m/%Y"),
             "market_status": get_market_status(),
-            "blocks": all_blocks[:80],
+            "mode": "TICK_LIVE" if tick_count > 0 else "1M_FALLBACK",
+            "scanned_tickers": len(targets),
+            "min_val_m": int(min_val_m),
+            "blocks": all_blocks[:100],
             "summaries": summaries,
         }
         if not extra_tickers:
             is_open, _ = is_vn_market_open()
-            self.cache.set("shark_radar_feed", result, 15 if is_open else 120)
+            self.cache.set(cache_key, result, 15 if is_open else 120)
         return result
 
     # ---------- Chart Candles (1D / 1H / 15m) ----------
@@ -759,6 +1092,29 @@ class MarketEngine:
                 df = agg
         else:
             df = self.fetch_dnse_ohlc(sym, resolution="1D", days=260, is_index=is_index)
+            if not df.empty and not is_index:
+                live_q = self.fetch_ssi_live_board().get(sym)
+                if live_q and live_q.get("price", 0) > 0 and live_q.get("volume", 0) > 0:
+                    now_vn = datetime.now(VN_TZ)
+                    today_ymd = now_vn.strftime("%Y-%m-%d")
+                    last_ymd = df["dt"].iloc[-1].strftime("%Y-%m-%d")
+                    if today_ymd > last_ymd:
+                        new_row = pd.DataFrame([{
+                            "t": int(now_vn.timestamp()),
+                            "open": live_q["open"],
+                            "high": live_q["high"],
+                            "low": live_q["low"],
+                            "close": live_q["price"],
+                            "volume": live_q["volume"],
+                            "dt": pd.Timestamp(now_vn),
+                        }])
+                        df = pd.concat([df, new_row], ignore_index=True)
+                    elif today_ymd == last_ymd:
+                        df = df.copy()
+                        df.at[df.index[-1], "close"] = live_q["price"]
+                        df.at[df.index[-1], "high"] = max(float(df["high"].iloc[-1]), live_q["high"])
+                        df.at[df.index[-1], "low"] = min(float(df["low"].iloc[-1]), live_q["low"])
+                        df.at[df.index[-1], "volume"] = max(float(df["volume"].iloc[-1]), float(live_q["volume"]))
 
         if df.empty:
             return {"ticker": sym, "tf": tf, "candles": [], "ma20": [], "ma50": [], "vwap": []}
